@@ -1,53 +1,37 @@
-'use client'
+import fs from 'fs';
+import path from 'path';
+import ClientExplorer from '@/components/ClientExplorer';
 
-import { useEffect } from "react";
-import Image from "next/image";
-import { HOME } from "@/lib/constants/testIds";
+const ROOT = path.join(process.cwd(), 'iron-labs');
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await fetch('/api/');
-      const data = await response.json();
-      console.log(data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
+function listTree(dir, prefix = '') {
+  const out = [];
+  try {
+    for (const name of fs.readdirSync(dir).sort()) {
+      if (name.startsWith('.git') || name === '__pycache__' || name === 'cache' || name === 'chroma' || name === 'traces') continue;
+      const full = path.join(dir, name);
+      const rel = path.posix.join(prefix, name);
+      const stat = fs.statSync(full);
+      if (stat.isDirectory()) {
+        out.push({ type: 'dir', path: rel, name });
+        out.push(...listTree(full, rel));
+      } else {
+        out.push({ type: 'file', path: rel, name, size: stat.size });
+      }
     }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4"
-            alt="Emergent"
-            width={120}
-            height={120}
-          />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <Home />
-    </div>
-  );
+  } catch (_) {}
+  return out;
 }
 
-export default App;
+export default function Page() {
+  const tree = listTree(ROOT);
+  let trainSample = { count: 0, sample: [] };
+  try {
+    const arr = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'train.json'), 'utf8'));
+    trainSample = { count: arr.length, sample: arr.slice(0, 5) };
+  } catch (_) {}
+  let agentPyContent = '';
+  try { agentPyContent = fs.readFileSync(path.join(ROOT, 'agent.py'), 'utf8'); } catch (_) {}
+
+  return <ClientExplorer tree={tree} trainSample={trainSample} initialContent={agentPyContent} initialPath="agent.py" />;
+}

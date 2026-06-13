@@ -1,104 +1,69 @@
-import { MongoClient } from 'mongodb'
-import { v4 as uuidv4 } from 'uuid'
-import { NextResponse } from 'next/server'
+import { NextResponse } from 'next/server';
+import fs from 'fs';
+import path from 'path';
 
-// MongoDB connection
-let client
-let db
+const ROOT = path.join(process.cwd(), 'iron-labs');
+const MAX_BYTES = 200 * 1024;
 
-async function connectToMongo() {
-  if (!client) {
-    client = new MongoClient(process.env.MONGO_URL)
-    await client.connect()
-    db = client.db(process.env.DB_NAME)
-  }
-  return db
-}
-
-// Helper function to handle CORS
-function handleCORS(response) {
-  response.headers.set('Access-Control-Allow-Origin', process.env.CORS_ORIGINS || '*')
-  response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-  response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-  response.headers.set('Access-Control-Allow-Credentials', 'true')
-  return response
-}
-
-// OPTIONS handler for CORS
-export async function OPTIONS() {
-  return handleCORS(new NextResponse(null, { status: 200 }))
-}
-
-// Route handler function
-async function handleRoute(request, { params }) {
-  const { path = [] } = params
-  const route = `/${path.join('/')}`
-  const method = request.method
-
+function listTree(dir, prefix = '') {
+  const out = [];
   try {
-    const db = await connectToMongo()
-
-    // Root endpoint - GET /api/root (since /api/ is not accessible with catch-all)
-    if (route === '/root' && method === 'GET') {
-      return handleCORS(NextResponse.json({ message: "Hello World" }))
-    }
-    // Root endpoint - GET /api/root (since /api/ is not accessible with catch-all)
-    if (route === '/' && method === 'GET') {
-      return handleCORS(NextResponse.json({ message: "Hello World" }))
-    }
-
-    // Status endpoints - POST /api/status
-    if (route === '/status' && method === 'POST') {
-      const body = await request.json()
-      
-      if (!body.client_name) {
-        return handleCORS(NextResponse.json(
-          { error: "client_name is required" }, 
-          { status: 400 }
-        ))
+    for (const name of fs.readdirSync(dir).sort()) {
+      if (name.startsWith('.git') || name === '__pycache__' || name === 'cache' || name === 'chroma' || name === 'traces') continue;
+      const full = path.join(dir, name);
+      const rel = path.posix.join(prefix, name);
+      const stat = fs.statSync(full);
+      if (stat.isDirectory()) {
+        out.push({ type: 'dir', path: rel, name });
+        out.push(...listTree(full, rel));
+      } else {
+        out.push({ type: 'file', path: rel, name, size: stat.size });
       }
-
-      const statusObj = {
-        id: uuidv4(),
-        client_name: body.client_name,
-        timestamp: new Date()
-      }
-
-      await db.collection('status_checks').insertOne(statusObj)
-      return handleCORS(NextResponse.json(statusObj))
     }
-
-    // Status endpoints - GET /api/status
-    if (route === '/status' && method === 'GET') {
-      const statusChecks = await db.collection('status_checks')
-        .find({})
-        .limit(1000)
-        .toArray()
-
-      // Remove MongoDB's _id field from response
-      const cleanedStatusChecks = statusChecks.map(({ _id, ...rest }) => rest)
-      
-      return handleCORS(NextResponse.json(cleanedStatusChecks))
-    }
-
-    // Route not found
-    return handleCORS(NextResponse.json(
-      { error: `Route ${route} not found` }, 
-      { status: 404 }
-    ))
-
-  } catch (error) {
-    console.error('API Error:', error)
-    return handleCORS(NextResponse.json(
-      { error: "Internal server error" }, 
-      { status: 500 }
-    ))
-  }
+  } catch (_) {}
+  return out;
 }
 
-// Export all HTTP methods
-export const GET = handleRoute
-export const POST = handleRoute
-export const PUT = handleRoute
-export const DELETE = handleRoute
-export const PATCH = handleRoute
+export async function GET(req, { params }) {
+  const segs = params?.path || [];
+  const route = segs.join('/');
+
+  if (route === '' || route === 'health') {
+    return NextResponse.json({ ok: true, message: 'Iron Labs API up' });
+  }
+
+  if (route === 'tree') {
+    const tree = listTree(ROOT);
+    return NextResponse.json({ tree });
+  }
+
+  if (route === 'file') {
+    const url = new URL(req.url);
+    const p = url.searchParams.get('path') || '';
+    const full = path.join(ROOT, p);
+    if (!full.startsWith(ROOT)) return NextResponse.json({ error: 'invalid path' }, { status: 400 });
+    try {
+      const stat = fs.statSync(full);
+      if (stat.size > MAX_BYTES) {
+        return NextResponse.json({ truncated: true, content: fs.readFileSync(full, 'utf8').slice(0, MAX_BYTES) });
+      }
+      return NextResponse.json({ content: fs.readFileSync(full, 'utf8'), size: stat.size });
+    } catch (e) {
+      return NextResponse.json({ error: String(e) }, { status: 404 });
+    }
+  }
+
+  if (route === 'dataset') {
+    const url = new URL(req.url);
+    const which = url.searchParams.get('which') || 'train';
+    const file = which === 'test' ? 'test.json' : 'train.json';
+    try {
+      const content = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', file), 'utf8'));
+      return NextResponse.json({ count: content.length, sample: content.slice(0, 5) });
+    } catch (e) {
+      return NextResponse.json({ error: String(e) }, { status: 404 });
+    }
+  }
+
+  return NextResponse.json({ error: 'not found', route }, { status: 404 });
+}
