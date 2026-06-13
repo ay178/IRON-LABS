@@ -104,11 +104,18 @@ export default function ClientExplorer({ tree, trainSample, initialContent, init
               <p className="text-xs text-slate-400">AIOPL Track 1 &middot; Meeting War Room &middot; Multi-Agent Boardroom</p>
             </div>
           </div>
-          <a href="/iron-labs.zip" download>
-            <Button size="sm" className="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-lg shadow-orange-500/30">
-              <Download className="w-4 h-4 mr-2" /> Download Project ZIP
-            </Button>
-          </a>
+          <div className="flex gap-2">
+            <a href="/submission_final.json" download>
+              <Button size="sm" className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 shadow-lg shadow-emerald-500/30">
+                <Download className="w-4 h-4 mr-2" /> Submission JSON
+              </Button>
+            </a>
+            <a href="/iron-labs.zip" download>
+              <Button size="sm" className="bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-lg shadow-orange-500/30">
+                <Download className="w-4 h-4 mr-2" /> Project ZIP
+              </Button>
+            </a>
+          </div>
         </div>
       </header>
 
